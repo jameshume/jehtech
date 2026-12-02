@@ -16,6 +16,7 @@ from pathlib import Path
 import markdown
 from markdown.extensions.codehilite import CodeHiliteExtension
 from markdown.treeprocessors import Treeprocessor
+from pymdownx.superfences import fence_div_format
 
 from snippet_regular_expressions import (
     PRE_TAG_IMG_SPLIT_REGEX, RAW_FILE_INSERT_REGEX, ESCAPED_FILE_INSERT_REGEX, MARKDOWN_FILE_REGEX
@@ -66,7 +67,17 @@ def inject_markdown_snippet(match_object_for_snippet_placeholder):
                 'tables',
                 'toc',
                 'pymdownx.superfences',
-                CodeHiliteExtension(linenums=True)])
+                CodeHiliteExtension(linenums=True)],
+            extension_configs={
+                "pymdownx.superfences": {
+                    "custom_fences": [{
+                        "name": "mermaid",
+                        "class": "mermaid",
+                        "format": fence_div_format,
+                    }],
+                },
+            },
+        )
         renderer.treeprocessors.register(
             JehTableProcessor(renderer), 'jeh_tables', 15)
         return renderer.convert(md_file.read())

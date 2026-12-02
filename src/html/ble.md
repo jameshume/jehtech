@@ -157,6 +157,8 @@ Every Bluetooth LE device is identified by a unique 48-bit address.
       TxAdd and RxAdd bits in the Protocol Data Unit (PDU) header. If the address is public, these
       bits are set to 0, while a setting of 1 indicates a random address.
 
+A devices address is advertised in the advertisment PDU.
+
 #### Packets
 
 * Advertising - For finding and connecting to other devices.
@@ -429,6 +431,77 @@ Data Physical Channel PDU header
 ```
 <p></p>
 
+#### Connecting
+
+```mermaid
+sequenceDiagram
+    participant P as Peripheral
+    participant C as Central
+
+    Note over P,C: Advertising and discovery
+
+    loop Advertising interval
+        P->>C: ADV_IND (AdvA + AdvData)
+    end
+
+    opt Active scanning
+        C->>P: SCAN_REQ
+        P->>C: SCAN_RSP
+    end
+
+    Note over P,C: Connection establishment
+
+    P->>C: ADV_IND
+    C->>P: CONNECT_IND
+    Note over P,C: Switch to data physical channels
+
+    C->>P: First connection event packet
+    P->>C: Link Layer response
+
+    Note over P,C: Connection established
+
+    opt Security required
+        C->>P: Pairing Request
+        P->>C: Pairing Response
+        C<<->>P: Authentication and key establishment
+        Note over P,C: Enable encryption
+    end
+
+    Note over P,C: GATT discovery
+
+    C->>P: Exchange MTU Request
+    P->>C: Exchange MTU Response
+
+    C->>P: Discover Primary Services
+    P->>C: Service UUIDs and handles
+
+    C->>P: Discover Characteristics
+    P->>C: Characteristic UUIDs and handles
+
+    C->>P: Discover Descriptors
+    P->>C: Descriptor handles and UUIDs
+
+    Note over P,C: Application data exchange
+
+    C->>P: Read Request
+    P->>C: Read Response
+
+    C->>P: Write Request
+    P->>C: Write Response
+
+    C->>P: Enable notifications via CCCD
+    P->>C: Write Response
+
+    loop Application data available
+        P->>C: Handle Value Notification
+    end
+
+    Note over P,C: Disconnection
+
+    C->>P: LL_TERMINATE_IND
+    Note over P,C: Connection closed
+    P->>C: Resume advertising (if configured)
+```
 
 ### HCI - Host Controller Inteface
 * Sends commands to controller and receives events back.

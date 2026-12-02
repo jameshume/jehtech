@@ -45,7 +45,9 @@ endif
 
 SRC_NO_WATERMARK_IMAGE_FILES:=$(filter %.png %.gif %.mp4 %.svg %.jpg %.jpeg %.tif,$(SRC_NO_WATERMARK_IMAGE_FILES))
 SRC_IMAGE_FILES:=$(filter %.png %.gif %.mp4 %.svg %.jpg %.jpeg %.tif,$(SRC_IMAGE_FILES))
-SRC_JAVASCRIPT_FILES := $(addprefix $(SRC_JAVASCRIPT_DIR)/,$(shell cat "$(SRC_JAVASCRIPT_DIR)/contents.txt"))
+SRC_JAVASCRIPT_MANIFEST := $(SRC_JAVASCRIPT_DIR)/contents.txt
+SRC_JAVASCRIPT_FILES := $(addprefix $(SRC_JAVASCRIPT_DIR)/,$(shell cat "$(SRC_JAVASCRIPT_MANIFEST)"))
+SRC_PREMINIFIED_JAVASCRIPT_FILES := $(filter $(SRC_JAVASCRIPT_DIR)/mermaid.min.js,$(SRC_JAVASCRIPT_FILES))
 
 
 
@@ -133,9 +135,8 @@ $(patsubst $(1)%,$(DEP_DIR)%,$(2))/%.d: $(patsubst $(1)%,$(3)%,$(2))/%.html | $(
         "$$(patsubst %.d,%.html,$$(patsubst $(DEP_DIR)%,$(1)%,$$@))" \
         "$$@"
 
-# The destination .html file depends on the source .html file and the links.html, which all JEHTech
-# pages depend on.
-$(patsubst $(1)%,$(3)%,$(2))/%.html: $(2)/%.html $(1)/_links.html | $(patsubst $(1)%,$(3)%,$(2)) 
+# Each page depends on its HTML template, the shared links, and the snippet processor.
+$(patsubst $(1)%,$(3)%,$(2))/%.html: $(2)/%.html $(1)/_links.html process_snippets.py | $(patsubst $(1)%,$(3)%,$(2))
 	@./generate_html.sh "$$<" "$$@" "$(3)"
 
 $(patsubst $(1)%,$(3)%,$(2)):
@@ -210,8 +211,11 @@ dump:
 
 .PHONY: all
 ifdef GITHUB__BUILD
-# Ugly hackery! javascript, css, fonts targets are crappy - they always build something when on github builds because
-# its a build from scratch
+# GitHub builds start with an empty output directory. Build the shared script
+# when its manifest or one of the listed source files changed in this commit.
+ifneq ($(filter $(SRC_JAVASCRIPT_MANIFEST) $(SRC_JAVASCRIPT_FILES),$(SRC_ALL_FILES)),)
+all: $(DST_HTML_ROOT_DIR)/jeh-monolith.js
+endif
 all: dump images html | $(OUTPUT_DIR)
 else
 all: dump images html javascript css fonts | $(OUTPUT_DIR)
@@ -277,22 +281,27 @@ clean:
 # has to make to get all the different JavaScript components required by the pages. It
 # consists of a loads of JS files concatenated together and then minified.
 #
-# Note: jeh-*.js files depend on JQuery so these are appended to the monolith last.
-$(DST_HTML_ROOT_DIR)/jeh-monolith.js: $(SRC_JAVASCRIPT_FILES)
+# Pack the jQuery-dependent site scripts after the other scripts, then append the
+# pre-minified Mermaid browser build after UglifyJS has processed the legacy code.
+$(DST_HTML_ROOT_DIR)/jeh-monolith.js: $(SRC_JAVASCRIPT_MANIFEST) $(SRC_JAVASCRIPT_FILES) Makefile | $(DST_HTML_ROOT_DIR)
 	@echo "Generating $@"
-	@rm -f "$@"
-	@for file in $(filter-out %jeh-tech.js %jeh-tech-canvas.js,$(SRC_JAVASCRIPT_FILES)); \
-     do \
-        echo "   Packing $${file}"; \
-        cat "$${file}" >> "$@"; \
-     done
-	@for file in $(filter %jeh-tech.js %jeh-tech-canvas.js,$(SRC_JAVASCRIPT_FILES)); \
-     do \
-        echo "   Packing $${file}"; \
-        cat "$${file}" >> "$@"; \
-     done
-	@echo "   Minifying..."
-	@"$$(npm bin)/node-minify" --compressor uglify-es --input "$@" --output "$@" 
+	@set -e; \
+	    bundle=$$(mktemp "$@.XXXXXX.js"); \
+	    trap 'rm -f "$$bundle"' EXIT; \
+	    for file in $(filter-out $(SRC_PREMINIFIED_JAVASCRIPT_FILES) %jeh-tech.js %jeh-tech-canvas.js,$(SRC_JAVASCRIPT_FILES)) \
+	                $(filter %jeh-tech.js %jeh-tech-canvas.js,$(SRC_JAVASCRIPT_FILES)); do \
+	        echo "   Packing $$file"; \
+	        cat "$$file" >> "$$bundle"; \
+	    done; \
+	    echo "   Minifying..."; \
+	    "$$(npm bin)/node-minify" --compressor uglify-es --input "$$bundle" --output "$$bundle"; \
+	    for file in $(SRC_PREMINIFIED_JAVASCRIPT_FILES); do \
+	        echo "   Packing $$file"; \
+	        printf ';\n' >> "$$bundle"; \
+	        cat "$$file" >> "$$bundle"; \
+	    done; \
+	    chmod 644 "$$bundle"; \
+	    mv -f "$$bundle" "$@"
 
 
 $(DST_HTML_ROOT_DIR)/animatron_player.js: $(SRC_HTML_ROOT_DIR)/animatron_player.js
