@@ -503,6 +503,61 @@ sequenceDiagram
     P->>C: Resume advertising (if configured)
 ```
 
+The connection is goverened by 3 important parameters:
+
+* The **connection interval** 
+    * Range: 7.5 ms to 4,000 ms, in steps of 1.25 ms, for conventional BLE connections.
+    * Specifies the time between consecutive connection event anchor points, rather than individual packet transmissions.
+    * Multiple packets can be exchanged within a single connection event.
+    * Empty Link Layer packets can be exchanged even when neither device has application data to send.
+    * Shorter intervals generally reduce latency but increase power consumption.
+* The **peripheral latency** 
+    * Range: 0 to 499 connection events.
+    * Allows the peripheral to skip consecutive connection events, subject to Link Layer requirements.
+    * The peripheral can wake earlier if it has data to transmit.
+    * The central must still initiate connection events during normal operation.
+    * The central cannot assume that the peripheral will be listening at every connection event.
+    * Its a little bit like (e)DRX in cellular in some ways.
+* The **supervision timeout** 
+    * is how long the device waits for a packet to be received before timing out in steps of 100 ms to 32,000 ms (in steps of 10 ms). 
+    * It is constrained to $T_{\mathrm{supervision}} > 2(1+L_{\mathrm{peripheral}})T_{\mathrm{interval}}$
+
+It has the following tradeoffs and usage scenarios:
+
+| Parameter | Setting | Advantages | Disadvantages | Typical Usage |
+|---|---|---|---|---|
+| Connection interval | Short | Low latency, frequent transmission opportunities | Higher power consumption | Gaming, real-time control, interactive devices |
+| Connection interval | Long | Lower power consumption | Increased latency, potentially reduced throughput | Environmental sensors, periodic telemetry |
+| Peripheral latency | Low | Responsive to incoming data from the central | Increased peripheral power consumption | Interactive devices, continuous data exchange |
+| Peripheral latency | High | Reduced peripheral power consumption without sacrificing peripheral-initiated responsiveness | Increased latency for incoming data from the central | Battery-powered sensors, wireless keyboards |
+| Supervision timeout | Short | Rapid detection of connection loss | Greater susceptibility to temporary interference and packet loss | Connection monitoring, time-sensitive applications |
+| Supervision timeout | Long | Greater tolerance of temporary communication failures | Slower detection of connection loss | Unreliable RF environments, intermittent obstructions |
+<p></p>
+
+Some example configs....
+| Application | Connection Interval | Peripheral Latency | Supervision Timeout |
+|---|---:|---:|---:|
+| Gaming controller | 7.5 ms | 0 | 500 ms |
+| Wireless keyboard | 15 ms | 20 | 2,000 ms |
+| Heart rate monitor | 100 ms | 4 | 3,000 ms |
+| Environmental sensor | 500 ms | 9 | 15,000 ms |
+| Interactive control device | 20 ms | 0 | 1,000 ms |
+| Low-power periodic telemetry | 1,000 ms | 9 | 30,000 ms |
+<p></p>
+
+Connection parameters can be changed dynamically without disconnecting.
+
+Consider a wireless keyboard configured with:
+- Connection interval: 15 ms.
+- Peripheral latency: 20.
+- Supervision timeout: 2,000 ms.
+
+When idle, the keyboard only needs to attend a connection event every 315 ms under normal conditions. However, when a key is pressed, it can attend the next connection event, nominally within 15 ms.
+
+This provides low peripheral power consumption without sacrificing responsiveness to locally generated events.
+
+The disadvantage is that data travelling in the opposite direction, from the central to the peripheral, may have to wait up to 315 ms.
+
 ### HCI - Host Controller Inteface
 * Sends commands to controller and receives events back.
 * Sends and receives data from a peer device.
