@@ -302,7 +302,7 @@ The 3 advertising channels are:
 The are spread out to avoid a single noise source knocking out all advertising bands.
 
 Advertising interval = time between start of one advertising event and the next +/- some random
-jitter, up to 10ms, to helpa void collisisions.
+jitter, up to 10ms, to help avoid collisisions.
 
 Shorter adv interval means faster discovery but more power consumption, whereas longer interval means slower discovery, but less power consumption.
 
@@ -332,16 +332,16 @@ The new ones: For extended advertising, several advertising types share the same
 
 Advertising data (AdvData) is part of the payload of an advertising PDU. 
 
-    * It is not the PDU itself. 
-    * The advertising data itself uses LTV (Length Type Value) format. 
-    * `Length = type byte + payload length`. 
-    * Uses LE repr. 
-    * It has a maximum length of 31 bytes!
+* It is not the PDU itself. 
+* The advertising data itself uses LTV (Length Type Value) format. 
+* `Length = type byte + payload length`. 
+* Uses LE repr. 
+* It has a maximum length of 31 bytes!
 
 When you configure advertising on a BLE device, you typically configure two separate things:
 
-* Advertising parameters: How the device advertises, including whether it is connectable, scannable and how frequently it advertises.
-* Advertising data: The actual information you want to broadcast, such as the device name, service UUIDs and manufacturer-specific data.
+* *Advertising parameters*: How the device advertises, including whether it is connectable, scannable and how frequently it advertises.
+* *Advertising data*: The actual information you want to broadcast, such as the device name, service UUIDs and manufacturer-specific data.
 
 Common AD types include:
 
@@ -502,6 +502,7 @@ sequenceDiagram
     Note over P,C: Connection closed
     P->>C: Resume advertising (if configured)
 ```
+Note above that `ADV_IND` is used, but for BLE 4 it would be `CONNECT_IND`.
 
 The connection is goverened by 3 important parameters:
 
@@ -535,6 +536,7 @@ It has the following tradeoffs and usage scenarios:
 <p></p>
 
 Some example configs....
+
 | Application | Connection Interval | Peripheral Latency | Supervision Timeout |
 |---|---:|---:|---:|
 | Gaming controller | 7.5 ms | 0 | 500 ms |
@@ -558,6 +560,8 @@ This provides low peripheral power consumption without sacrificing responsivenes
 
 The disadvantage is that data travelling in the opposite direction, from the central to the peripheral, may have to wait up to 315 ms.
 
+When a connection fails 
+
 ### HCI - Host Controller Inteface
 * Sends commands to controller and receives events back.
 * Sends and receives data from a peer device.
@@ -569,6 +573,7 @@ See [Core Spec](https://www.bluetooth.com/wp-content/uploads/Files/Specification
 
 ### Logical Link Control and Adaption Protocol (L2CAP)
 
+<p></p>
 > The Bluetooth Logical Link Control and Adaptation Protocol (L2CAP) supports higher level protocol multiplexing,
 > packet segmentation and reassembly, and the conveying of quality of service information.
 
@@ -583,7 +588,61 @@ See [Core Spec](https://www.bluetooth.com/wp-content/uploads/Files/Specification
     * Channel 0x0005: L2CAP signaling (like connection parameter updates)
 
 ### Generic Access Profile (GAP)
+GAP (Generic Access Profile): Defines how BLE devices discover, connect to and interact with one another.
 
+Note this is different to the GAP Service (Generic Access Service): A standard GATT service that exposes information about the device itself. The GAP Service is just one small part of the overall Generic Access Profile.
+
+GAP defines the rules and procedures governing how BLE devices interact. It is responsible for:
+
+| Function | Description |
+|---|---|
+| Device discovery | How devices discover one another. |
+| Advertising | How devices announce their presence and capabilities. |
+| Scanning | How devices discover advertisements. |
+| Connection establishment | How devices initiate and accept connections. |
+| Device roles | Central, Peripheral, Broadcaster and Observer. |
+| Security modes | Security requirements for communication. |
+| Privacy | Management and use of private device addresses. |
+| Discoverability | Whether and how a device makes itself discoverable. |
+| Connectability | Whether a device accepts connections. |
+<p></p>
+
+But wait... we said the link layer did advertising didn't we?! Both are involved, but at different levels of abstraction.
+
+The Link Layer does not independently decide to start advertising. It must be instructed to do so by a higher layer, normally the GAP implementation within the host.
+
+However, once advertising is enabled, the Link Layer independently manages the advertising events without further instructions from GAP.
+
+GAP defines the advertising behaviour, whereas the Link Layer implements the advertising mechanism. I.e., **GAP controls the purpose and configuration of advertising. The Link Layer autonomously executes it.**
+
+GAP is a profile, not an over-the-air protocol. It defines rules, modes and procedures that other layers implement.
+
+A device can be advertising without being discoverable in the GAP sense.
+
+For example, it could transmit advertising PDUs with neither the General Discoverable Mode nor Limited Discoverable Mode flag set.
+
+The Link Layer is still advertising, but according to GAP rules, the device is not in a discoverable mode. A raw scanner can nevertheless receive its advertisements.
+
+```mermaid
+sequenceDiagram
+    participant A as Application
+    participant G as GAP (Host)
+    participant L as Link Layer (Controller)
+
+    A->>G: Start discoverable advertising
+    G->>L: Set advertising parameters
+    G->>L: Set advertising data
+    G->>L: Enable advertising
+
+    loop Advertising enabled
+        Note over L: Wait for next advertising event
+        L->>L: Transmit advertising PDUs
+        L->>L: Handle scan requests
+    end
+
+    A->>G: Stop advertising
+    G->>L: Disable advertising
+```
 <p></p>
 
 > Application interoperability in the Bluetooth system is accomplished by Bluetooth profiles. Bluetooth profiles define the
