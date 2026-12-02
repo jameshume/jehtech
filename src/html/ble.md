@@ -188,15 +188,21 @@ PACKET STRUCTURE FOR LE UNCODED PHYs
 
 PDUs on ad channels use the Adverising Physical Channel PDU.
 On a data channel use the Data Channel PDU.
-On Osochronous Pysical Channel uses that PDU.
+On Isochronous Physical Channel use that PDU.
 
 Where PDU advertising PDU header looks like...
 
                ┌─────────────┐┌────────┐┌────────┐┌────────┐┌────────┐┌─────────────────┐
- PDU Payload:  │PDU Type     ││RFU     ││ChSel   ││TxAdd   ││RXAdd   ││Length           │
+ PDU Header:   │PDU Type     ││RFU     ││ChSel   ││TxAdd   ││RXAdd   ││Length           │
                │(4 bits)     ││(1 bit) ││(1 bit) ││(1 bit) ││(1 bit) ││(8 bits)         │
                └─────────────┘└────────┘└────────┘└────────┘└────────┘└─────────────────┘
 
+Data physical PDU header looks like....
+
+               ┌──────────┬─────┬──────┬──────┬──────┬──────────┐
+ PDU Header:   │ PDU Type │ RFU │ ChSel│ TxAdd│ RxAdd│ Length   │
+               │ 4 bits   │ 1   │ 1    │ 1    │ 1    │ 8 bits   │
+               └──────────┴─────┴──────┴──────┴──────┴──────────┘
 
 PACKET STRUCTURE FOR LE CODED PHYs
 ┌─────────┐┌──────────────────┐┌──────┐┌─────────┐┌──────────┐┌────────────────────┐┌─────┐┌─────┐┌───────┐
@@ -266,8 +272,19 @@ LSB                                                                    MSB
 │ PDU Type │   RFU   │  ChSel  │  TxAdd  │  RxAdd  │      Length      │
 │ (4 bits) │ (1 bit) │ (1 bit) │ (1 bit) │ (1 bit) │     (8 bits)     │
 └──────────┴─────────┴─────────┴─────────┴─────────┴──────────────────┘
+      ▲         ▲         ▲         ▲         ▲             ▲
+      │         │         │         │         │             │
+      │         │         │         │         │             Length of the PDU payload in bytes, excluding the header
+      │         │         │         │         Receiver address type. 0 = public, 1 = random
+      │         │         │         Transmitter address type. 0 = public, 1 = random
+      │         │         Channel selection algorithm support or selection, depending on PDY type
+      │         │         Used during legacy connection establishment to determine whether Channel Selection Algorithm #2 
+      │         │         can be used for the subsequent connection. Reserved for Future Use in PDU types where it is not applicable.
+      │         Reserved for Future Use.
+      Identifies the type of advertising, scanning or connection PDU.
 ```
 <p></p>
+NOTE: The BLE version changes the layout of the above!
 
 In the PDU, 255 octets does not mean 255 bytes of application advertising data. For example, legacy `ADV_IND` has a 6-byte advertiser address plus 0–31 bytes of advertising data, giving a 6–37-byte payload. Extended advertising permits larger payloads, which also contain protocol fields. See [Part B. Link Layer Specification](https://www.bluetooth.com/wp-content/uploads/Files/Specification/HTML/Core-54/out/en/low-energy-controller/link-layer-specification.html).
 
@@ -309,7 +326,85 @@ The new ones: For extended advertising, several advertising types share the same
 | **Extended non-connectable, non-scannable directed** | `ADV_EXT_IND`, optionally `AUX_ADV_IND` | No | No | Sends advertising information intended for a specific device. |
 | **Periodic advertising** | `AUX_SYNC_IND`, optionally `AUX_CHAIN_IND` | No | No | Scheduled broadcasts that receivers synchronise with. |
 | **Periodic advertising with responses (PAwR)** | `AUX_SYNC_SUBEVENT_IND` / `AUX_SYNC_SUBEVENT_RSP` | No | No | Scheduled broadcasts with allocated slots for receiver replies. |
+<p></p>
 
+Advertising data (AdvData) is part of the payload of an advertising PDU. 
+
+    * It is not the PDU itself. 
+    * The advertising data itself uses LTV (Length Type Value) format. 
+    * `Length = type byte + payload length`. 
+    * Uses LE repr. 
+    * It has a maximum length of 31 bytes!
+
+When you configure advertising on a BLE device, you typically configure two separate things:
+
+* Advertising parameters: How the device advertises, including whether it is connectable, scannable and how frequently it advertises.
+* Advertising data: The actual information you want to broadcast, such as the device name, service UUIDs and manufacturer-specific data.
+
+Common AD types include:
+
+| AD | Type	        | Description                    |
+|----|--------------|--------------------------------|
+|0x01| Flags        |                                |
+|0x03| Complete     |  list of 16-bit service UUIDs  |
+|0x07| Complete     |  list of 128-bit service UUIDs |
+|0x08| Shortened    |  local name                    |
+|0x09| Complete     |  local name                    |
+|0x0A| TX           |  power level                   |
+|0x16| Service      |  data, 16-bit UUID             |
+|0xFF| Manufacturer-specific data |                  |
+<p></p>
+
+##### Use Scan Response To Extend Avertising Data
+
+If the listener is in **passive scanning mode** then it only picks up the advertising packet with its maximum payload of 31-bytes.
+
+An **active scanner** gets the advertisment and then sends a **scan request** to get a **scan response** to get more data.
+
+Scan response is like AdvData and is also max 31 bytes and uses LTV structures.
+
+When to Use Scan Response:
+
+| Scenario | Use Scan Response? | Reason |
+|---|---|---|
+| Advertising data exceeds 31 bytes | Yes | Legacy scan responses provide an additional 31 bytes of data. |
+| Advertising a long device name | Yes | Keeps the primary advertising data available for more important information. |
+| Advertising multiple service UUIDs | Yes | Provides additional space for service discovery information. |
+| Broadcasting sensor readings | No | Data should be available to passive scanners without requiring a scan request. |
+| BLE beacons | No | Beacons typically broadcast information without requiring interaction. |
+| Minimising power consumption | Avoid if possible | Receiving scan requests and transmitting scan responses consumes additional power. |
+| Advertising essential discovery information | No | Essential information should be included in the primary advertising data so that passive scanners can receive it. |
+| Advertising supplementary device information | Yes | Additional information can be supplied to devices performing active scanning. |
+| Non-scannable advertising | No | The advertising PDU type does not permit scan requests. |
+| Supporting passive scanners | No | Passive scanners do not transmit scan requests and therefore cannot explicitly solicit scan responses. |
+<p></p>
+
+With legacy advertising, a scannable device can provide up to **62 bytes of combined advertising and scan response data**, comprising:
+
+- Advertising data: 31 bytes.
+- Scan response data: 31 bytes.
+
+These are transmitted in separate PDUs.
+
+It is called legacy advertising because it uses the original advertising mechanism introduced with Bluetooth 4.0 in 2010.
+
+Bluetooth 5.0 introduced extended advertising in 2016, providing additional capabilities and removing several limitations of the original mechanism.
+
+Legacy does not mean deprecated or obsolete. Legacy advertising remains supported and is commonly used.
+
+Legacy vs Extended Advertising:
+
+| Feature | Legacy Advertising | Extended Advertising |
+|---|---|---|
+| Introduced | Bluetooth 4.0 | Bluetooth 5.0 |
+| Maximum advertising data | 31 bytes | Up to 1,650 bytes |
+| Maximum scan response data | 31 bytes | Up to 1,650 bytes |
+| Advertising channels | 37, 38 and 39 | Primary and secondary advertising channels |
+| Available PHYs | LE 1M | LE 1M, LE 2M, LE Coded, depending on channel |
+| PDU chaining | No | Yes |
+| Simultaneously connectable and scannable | Yes | No |
+| Compatibility with Bluetooth 4.x devices | Yes | No |
+<p></p>
 
 #### Data
 
