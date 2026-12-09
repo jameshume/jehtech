@@ -866,10 +866,11 @@ ATT (Attribute Protocol) is the message protocol that lets one Bluetooth device 
         * Authentication or not.
         * Authorisation required or not.
 * An attribute has a type, described by a UUID. The UUID determines what the attribute value means. 
-    * 16-bit for official atts
+    * 16-bit for [official atts (assigned by the Bluetooth SIG for standard, well-known services and characteristics)](https://www.bluetooth.com/specifications/assigned-numbers/)
+        * Base UUID is `0000xxxx-0000-1000-8000-00805F9B34FB`, where `xxxx` is the 16-bit balue.
     * 128-bit number for custom atts.
         * But 128-but very large (link layer PDU is 27 bytes) so thats why standard ones are defined:
-            * 16 and 32-bit UUIDs - only used for UUIDs defined be Bluetooth SIG.
+            * 16 and 32-bit UUIDs - only used for UUIDs defined be Bluetooth SIG. (32-bits only really for backward compat)
 
 > To reduce the burden of storing and transferring 128-bit UUID values, a range
 > of UUID values has been pre-allocated for assignment to often-used,
@@ -1030,6 +1031,7 @@ UUID vs Handle:
 | Unique within a database? | Can appear multiple times | Each attribute has its own |
 | Example | `0x2902` means CCCD | `0x0008` identifies one particular CCCD |
 
+Handles are device specific, sequential and can change if the server's GATT DB is modified.
 
 ```
 +--------------------------------------------------------------------------------+
@@ -1128,11 +1130,25 @@ The characteristic declaration:
   |                                     |                |        |
   |                                     |                |        16-bit or 128-bit UUID describing type 
   |                                     |                |        of Characteristic Value
+  |                                     |                |
   |                                     |                Attribute Handle of the Attribute that contains 
   |                                     |                the Characteristic Value
+  |                                     |
   |                                     A bit field that determines how the Characteristic Value can 
   |                                     be used: Broadcast, Read, Write Without Response, Write, Notify
   |                                     Indicate, Authenticated Signed Writes, Extended Properties.
+  |
+  |                                     Bit | Property                     | Meaning
+  |                                     ----|------------------------------|-----------------------------------------------------
+  |                                     0   | Broadcast                    | Value can be included in advertising data
+  |                                     1   | Read                         | Client can read the value
+  |                                     2   | Write Without Response       | Client can write without waiting for confirmation
+  |                                     3   | Write                        | Client can write and receive a confirmation
+  |                                     4   | Notify                       | Server can push updates without client confirmation
+  |                                     5   | Indicate                     | Server can push updates with client confirmation
+  |                                     6   | Authenticated Signed Writes  | Characteristic supports signed writes
+  |                                     7   | Extended Properties          | Additional properties in a descriptor
+  |
   A handle identifies where that particular attribute is in a device’s database.
   This is different from a UUID, which identifies what an attribute is.
 ```
@@ -1166,6 +1182,51 @@ You'll also encounter two infrastructure services:
 
 * Generic Access / GAP Service (0x1800) exposes information such as the device name and appearance.
 * Generic Attribute / GATT Service (0x1801) supports managing the GATT database—for example, informing a client that the services have changed through the Service Changed characteristic.
+
+#### Generic Access Service 
+
+This is the first service every Bluetooth LE device must have. It contains basic device information:
+
+| Handle   | Attribute type              | Type UUID | Attribute value                         |
+|----------|-----------------------------|-----------|-----------------------------------------|
+| `0x0001` | Primary Service Declaration | `0x2800`  | `0x1800` (Generic Access)               |
+| `0x0002` | Characteristic Declaration  | `0x2803`  | Read, `0x0003`, `0x2A00`                |
+| `0x0003` | Characteristic Value        | `0x2A00`  | Device Name                             |
+| `0x0004` | Characteristic Declaration  | `0x2803`  | Read, `0x0005`, `0x2A01`                |
+| `0x0005` | Characteristic Value        | `0x2A01`  | Appearance                              |
+| `0x0006` | Characteristic Declaration  | `0x2803`  | Read, `0x0007`, `0x2A04`                |
+| `0x0007` | Characteristic Value        | `0x2A04`  | Peripheral Preferred Connection Parameters |
+| `0x0008` | Characteristic Declaration  | `0x2803`  | Read, `0x0009`, `0x2AA6`                |
+| `0x0009` | Characteristic Value        | `0x2AA6`  | Central Address Resolution              |
+
+The UUID identifies what the characteristic represents, whereas the handle identifies the particular attribute in the server's GATT database. So for example the UUID `0x2A00` is known as being the Device Name.
+
+What's the think with characteristic declarations also haveing a handle? It's because the characteristic declaration is itself a readable attribute in the ATT database.
+
+The important distinction is that ATT has no concept of services, characteristics or descriptors. It simply manages a flat database of attributes, each having a unique handle, type UUID, value and access permissions. GATT builds its hierarchy of services and characteristics on top of this flat database.
+
+So I can actually query the ATT database for a GATT characteristic declaration. All GATT characteristic declarations have the same standardised structure, regardless of the service or characteristic being declared.
+
+| Field	                      |Size           | Description |
+|-----------------------------|---------------|-------------|
+| Characteristic Properties   | 1 byte        | Supported operations, such as Read, Write and Notify |
+| Characteristic Value Handle | 2 bytes       | Handle of the associated value attribute |
+| Characteristic UUID         | 2 or 16 bytes | Identifies the characteristic |
+
+Every characteristic declaration:
+
+* Has an attribute type UUID of 0x2803.
+* Has its own unique attribute handle.
+* Is readable without authentication or authorisation.
+* Has a value length of either 5 or 19 bytes.
+* Is read-only.
+
+This applies equally to Bluetooth SIG defined characteristics and custom, vendor-specific characteristics.
+
+This standardised structure is what allows a GATT client to discover and interpret characteristics on a completely unfamiliar BLE device, without any prior knowledge of its services.
+
+The characteristic value, by contrast, has a format specific to its characteristic UUID.
+
 
 #### Sending Data
 * The server can send information to the client, without a client actually requesting information, or a client
@@ -1304,10 +1365,10 @@ There are two different numbers in square brackets:
 
 | Command | Description |
 |---|---|
-| `AT+GETSERVICES` | Discover remote GATT services and characteristics |
-| `AT+GETSERVICESONLY` | Discover services only |
-| `AT+GETSERVICEDETAILS=0017` | Get characteristics for service at handle 0x0017 |
-| `AT+GATTCREAD=0012` | Read attribute handle 0x0012 |
+| `AT+GETSERVICES` | Discover all remote GATT services, characteristics, and descriptors |
+| `AT+GETSERVICESONLY` | List only remote GATT services and their handles |
+| `AT+GETSERVICEDETAILS=<handle>` | Discover characteristics and descriptors for a service. Use the handle from `AT+GETSERVICESONLY`, for example `AT+GETSERVICEDETAILS=0017`. |
+| `AT+GATTCREAD=<handle>` | Read a remote attribute by handle, for example `AT+GATTCREAD=0012`. |
 | `AT+GATTCWRITE=0012 HELLO` | Write ASCII data |
 | `AT+GATTCWRITEB=0012 010203` | Write binary data as hex |
 | `AT+GATTCWRITEWR=0012 HELLO` | Write ASCII without response |
@@ -1316,7 +1377,6 @@ There are two different numbers in square brackets:
 | `AT+SETINDI=0012` | Enable characteristic indications |
 | `AT+NOTI` | Configure notifications (course command) |
 | `AT+INDI` | Configure indications (course command) |
-| `AT+CUSTOMSERVICE` | Create a custom local GATT service |
 
 **Notes:**
 
@@ -1330,6 +1390,20 @@ There are two different numbers in square brackets:
 - The course lists `AT+NOTI` and `AT+INDI`, whereas the original
   cheatsheet uses `AT+SETNOTI`, `AT+CLEARNOTI` and `AT+SETINDI`.
   Check which variants your firmware supports.
+
+#### Custom Local GATT Service
+
+| Command | Description |
+|---|---|
+| `AT+CUSTOMSERVICERESET` | Stop the custom service and restore its default settings |
+| `AT+CUSTOMSERVICE` | Display the current custom service configuration |
+| `AT+CUSTOMSERVICE=<idx>=UUID=<uuid>` | Set the service UUID at index 0 or a characteristic UUID at index 1–5 |
+| `AT+CUSTOMSERVICE=<idx>=PROP=<props>` | Set characteristic properties (`R`, `W`, `X`, `N`, `I`) |
+| `AT+CUSTOMSERVICE=<idx>=PERM=<perms>` | Set characteristic permissions (`R`, `E`, `A`, `W`, `D`, `B`) |
+| `AT+CUSTOMSERVICE=<idx>=LEN=<1-250>` | Set the maximum characteristic value length in bytes before setting `VALUE` |
+| `AT+CUSTOMSERVICE=<idx>=VALUE=<text>` | Set the characteristic value as ASCII text |
+| `AT+CUSTOMSERVICESTART` | Start the configured custom service |
+| `AT+CUSTOMSERVICESTOP` | Stop the custom service |
 
 ### 5. BLE Advertising
 
