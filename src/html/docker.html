@@ -388,6 +388,24 @@ Cleanup / File System Size Easy Wins
        rm -rf /usr/share/locale/
 </pre>
 
+<h2>Adding a Build Argument to Record Git Hash</h2>
+<div>
+  <p>
+  Add a build argument and a <code>LABEL</code> to your Dockerfile. Put them after the <code>FROM</code> for the final image.
+  </p>
+<pre>ARG GIT_REVISION
+LABEL org.opencontainers.image.revision="${GIT_REVISION}"</pre>
+  <p>
+Pass the commit SHA when building. Run this from the repo whose revision you want to record.
+</p>
+<pre>docker build \
+  --build-arg GIT_REVISION="$(git rev-parse HEAD)" \
+  -t pau-dev:local .</pre>
+  <p>Verify the label on the resulting image:</p>
+  <pre>docker image inspect \
+  --format '{{ index .Config.Labels "org.opencontainers.image.revision" }}' \
+  pau-dev:local</pre>
+</div>
 
 <h2>Multi-Stage Builds</h2>
 <div>
